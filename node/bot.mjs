@@ -52,13 +52,19 @@ function ema(values, period) {
 async function krakenHourly(symbol) {
   const pair = symbol.replace('-', '/');
   const url = `https://api.kraken.com/0/public/OHLC?assetVersion=1&pair=${encodeURIComponent(pair)}&interval=60`;
-  const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`Kraken HTTP ${res.status}`);
-  const doc = await res.json();
-  const rows = doc?.result?.[pair];
-  if (!Array.isArray(rows) || rows.length < 40) throw new Error(`Kraken: no OHLC for ${pair}`);
-  const closes = rows.map((r) => Number(r[4])).filter((n) => n > 0);
-  return { closes, price: closes[closes.length - 1] };
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(45_000) });
+      if (!res.ok) throw new Error(`Kraken HTTP ${res.status}`);
+      const doc = await res.json();
+      const rows = doc?.result?.[pair];
+      if (!Array.isArray(rows) || rows.length < 40) throw new Error(`Kraken: no OHLC for ${pair}`);
+      const closes = rows.map((r) => Number(r[4])).filter((n) => n > 0);
+      return { closes, price: closes[closes.length - 1] };
+    } catch (err) { lastErr = err; }
+  }
+  throw lastErr;
 }
 
 // Target fraction of equity for one coin from its hourly trend.
